@@ -19,6 +19,21 @@ class Hand:
         return cls(None, cards)
 
     @classmethod
+    def uno_deck(cls):
+        cards = []
+        for i in range(2):
+            for suit in ("Red", "Yellow", "Green", "Blue"):
+                for rank in ("+2", "S", "R", "9", "8", "7", "6", "5", "4", "3", "2", "1"):
+                    cards.append(Card.known(suit, rank))
+        for suit in ("Red", "Yellow", "Green", "Blue"):
+            cards.append(Card.known(suit, "0"))
+        for i in range(4):
+            cards.append(Card.known("Any", "+4"))
+        for i in range(4):
+            cards.append(Card.known("Any", "W"))
+        return cls(None, cards)
+
+    @classmethod
     def empty(cls):
         return cls(None, [])
 

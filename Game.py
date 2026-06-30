@@ -8,18 +8,15 @@ import numpy as np
 
 
 class Game:
-    def __init__(self, num_players, starting_cards, action_rules, auto_rules):
+    def __init__(self, num_players, starting_cards, deck, action_rules, auto_rules):
         # Create a Game with Players
         # Please don't make num_players * starting_cards > 52 please
         self.action_rules = action_rules  # list of ActionRules
         self.auto_rules = auto_rules  # list of AutoRules
 
-        self.draw_pile = Hand.standard_deck()
+        self.draw_pile = deck
         self.draw_pile.shuffle()
         self.discard_pile = Hand.empty()
-
-        self.discard_pile.faceup = True
-        self.discard_pile.add_card(self.draw_pile.draw_card())
 
         self.tokens = {}  # Dict of {"Token Name": Number of tokens} pairs
         self.token_buffer = {}  # Dict like self.tokens. Used to update self.tokens between turns
@@ -44,6 +41,18 @@ class Game:
         self.current_player_idx = 0
         self.current_player = self.players[0]
 
+        self.discard_pile.faceup = True
+        self.discard_pile.add_card(self.draw_pile.draw_card())
+        visible_card = self.discard_pile.visible()
+        for rule in auto_rules:
+            if rule.condition(visible_card):
+                rule.effect(self)
+        for key in self.token_buffer.keys():
+            if key not in self.tokens.keys():
+                self.tokens[key] = 0
+            self.tokens[key] += self.token_buffer[key]
+        self.token_buffer = {}
+
     def print_game_state(self):
         # Print out the state of the game in a human-readable way
         # Must include every players hand and all of their imagined hands
@@ -54,11 +63,12 @@ class Game:
         print(f"Tokens in play: {', '.join([str(key) + ': ' + str(item) for key, item in self.tokens.items()])}")
         # Print each player's hand
         for player in self.players:
-            print(f"Player {player.name}: {str(player.my_hand)}")
+            print(f"Player {player.name}: " + "{" + str(player.my_hand.get_size()) + "} " + f"{str(player.my_hand)}")
             # Print all the other players' imagined hands
             for other_player in self.players:
                 if player != other_player:
-                    print(f"\t{other_player.name} thinks: {str(other_player.get_imagined_hand_for(player))}")
+                    ih = other_player.get_imagined_hand_for(player)
+                    print(f"\t{other_player.name} thinks: " + "{" + str(ih.get_size()) + "} " + f"{str(ih)}")
 
     def next_player(self):
         self.current_player_idx += self.order_of_turns
@@ -137,69 +147,9 @@ class Game:
         self.discard_pile.faceup = True
         self.draw_pile.shuffle()
 
-    def run_turn_hardcoded(self):
-        # A generic shedding-type game with no additional rules
-        # Go through one player's turn
-        # Broadcast start of turn
-        print(f"{self.current_player.name}'s turn (turn {self.turns})")
-        top_card = self.discard_pile.visible()
-
-        cards_can_play = self.current_player.cards_can_play(top_card)
-        if self.current_player.strategic and len(cards_can_play) > 1:
-            # This player can strategize a bit
-            # Calculate immediate deltas of all players
-            # If the next player has a high immediate delta compared to other players, try to disrupt them
-            # Look at estimated immediate deltas on the next player for all cards that this player can play
-            # We could go further and assume that the suit or rank of the top card won't change unless we change it
-            print(f"{self.current_player.name} can strategize!")
-            next_player_ih = self.current_player.get_imagined_hand_for(self.get_next_player())
-            card_plays = []
-            for card in cards_can_play:
-                card_plays.append(next_player_ih.estimate_plays(card))
-            card_idx_best = min(range(len(card_plays)), key=lambda x: card_plays[x])
-            player_card = self.current_player.my_hand.pop_card(cards_can_play[card_idx_best])
-
-        elif len(cards_can_play) > 0:  # Also if player is not strategic
-            # This player just has to play the card that they can
-            print(f"{self.current_player.name} only has one option")
-            player_card = self.current_player.play_on(top_card)
-
-        else:
-            print(f"{self.current_player.name} has no playable cards")
-
-            while not len(self.current_player.cards_can_play(top_card)):
-                if self.draw_pile.get_size() == 0:
-                    # This can happen if a Player gets stuck and all cards are used up
-                    if self.discard_pile.get_size() == 1:
-                        # There are no more cards anywhere! Just skip this turn I guess. Or kill the player? Idk
-                        print("This player is stuck!")
-                        self.next_player()
-                        return
-                    else:
-                        print("Reshuffling draw and discard piles")
-                        self.reshuffle_draw()
-                print("Drawing card")
-                self.current_player.draw_card(self.draw_pile)
-                # Broadcast draw triggers
-                # Inform all players that this player had to draw a card
-                for p in range(len(self.players)):
-                    self.players[p].could_not_play_on(self.current_player, top_card)
-                    self.players[p].unknown_card_was_gained(self.current_player)
-
-            player_card = self.current_player.play_on(top_card)
-
-        print(f"{self.current_player.name} played {str(player_card)} onto {str(top_card)}")
-        if player_card is not None:
-            self.discard_pile.add_card(player_card)
-            for p in range(len(self.players)):
-                self.players[p].card_was_played(self.current_player, player_card)
-        # Broadcast play trigger
-        # Broadcast end of turn
-        self.next_player()
-
     def run_turn(self):
         # Go through one player's turn (until the next call to next_player())
-        #print(f"{self.current_player.name}'s turn (turn {self.turns})")
+        # print(f"{self.current_player.name}'s turn (turn {self.turns})")
         top_card = self.discard_pile.visible()
 
         if "Reverse" in self.tokens.keys():
@@ -213,24 +163,21 @@ class Game:
             for card in self.current_player.my_hand.cards:
                 for rule in self.action_rules:
                     if rule.condition(card, self.current_player.my_hand, top_card, self.tokens):
-                        valid_rules.append((rule.generate_action(card), rule.estimate_power(self.current_player.my_hand, self.current_player.imagined_hands, top_card, self.auto_rules, self.get_next_player, self.get_previous_player)))
+                        valid_rules.append((rule.generate_action(card), rule.estimate_power(card, self.current_player.my_hand, self.current_player.imagined_hands, top_card, self.auto_rules, self.get_next_player, self.get_previous_player), rule.name))
             if len(valid_rules) == 0:
                 # There are no valid rules. Skip this turn!
                 if "Skip" in self.tokens.keys():
                     if self.tokens["Skip"] > 0:
                         self.tokens["Skip"] -= 1
-                continue
+                break
             # Find the best available rule (most negative score)
             if not player.strategic:
-                valid_rules = [(v[0], max(5,v[1])) for v in valid_rules]
+                valid_rules = [(v[0], max(5,v[1]), v[2]) for v in valid_rules]
             random.shuffle(valid_rules)
+            # print(f"Rule powers: {', '.join([v[2] + ': ' + str(v[1]) for v in valid_rules])}")
             rule_idx_best = min(range(len(valid_rules)), key=lambda x: valid_rules[x][1])
-            if len(valid_rules) > 1 and valid_rules[rule_idx_best][0].name == "Draw":
-                self.print_game_state()
-                print(f"Valid rules: {[(v[0].name, v[1]) for v in valid_rules]}")
-                input()
-            #print(f"Playing rule <{valid_rules[rule_idx_best][0].name}>")
-            ready_to_break = valid_rules[rule_idx_best][0].effect(self)
+            # print(f"Playing rule <{valid_rules[rule_idx_best][2]}>")
+            ready_to_break = valid_rules[rule_idx_best][0](self)
             if ready_to_break:
                 break
         self.next_player()
@@ -246,31 +193,54 @@ class Game:
 if __name__ == "__main__":
 
     # Create the general Rules of shedding-type games
-    auto_rules = [
-        generate_auto_rule_skip_on_queen(),
-        generate_auto_rule_reverse_on_ace(),
-        generate_auto_rule_draw_n_on_n(2),
-        generate_auto_rule_draw_n_on_n(4)
-        #generate_auto_rule_swap_on_7(),
-        #generate_auto_rule_all_swap_on_10(),
-        #generate_auto_rule_next_discard_on_jack(),
-        #generate_auto_rule_step_back_on_9(),
-        #generate_auto_rule_reveal_random_card_on_3()
-        #generate_auto_rule_reveal_hand_on_4()
+    # auto_rules = [
+    #     generate_auto_rule_skip_on_rank("Q"),
+    #     generate_auto_rule_reverse_on_rank("A"),
+    #     generate_auto_rule_draw_num_on_rank(2, "2"),
+    #     generate_auto_rule_draw_num_on_rank(4, "4"),
+    #     #generate_auto_rule_swap_on_rank("7"),
+    #     #generate_auto_rule_all_swap_on_rank("10"),
+    #     #generate_auto_rule_next_discard_on_rank("J"),
+    #     #generate_auto_rule_step_back_on_rank("9"),
+    #     #generate_auto_rule_reveal_random_card_on_rank("3")
+    #     #generate_auto_rule_reveal_hand_on_rank("4")
+    #     generate_auto_rule_choose_suit_on_rank("8"),
+    #     generate_auto_rule_choose_suit_on_rank("4")
+    # ]
+
+    uno_auto_rules = [
+        generate_auto_rule_skip_on_rank("S"),
+        generate_auto_rule_reverse_on_rank("R"),
+        generate_auto_rule_draw_num_on_rank(2,"+2"),
+        generate_auto_rule_draw_num_on_rank(4,"+4"),
+        generate_auto_rule_choose_suit_on_rank("W"),
+        generate_auto_rule_choose_suit_on_rank("+4"),
+        #generate_auto_rule_swap_on_rank("7"),
+        #generate_auto_rule_all_swap_on_rank("0"),
+        #generate_auto_rule_step_back_on_rank("R")
     ]
 
-    action_rules = [
+    # action_rules = [
+    #     generate_action_rule_draw(),  # Draw if no options
+    #     generate_action_rule_play_first_same_suit(auto_rules),  # Play on card with same suit
+    #     generate_action_rule_play_first_same_rank(auto_rules),  # Play on card with same rank
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Spades", rank="8")),  # Crazy Eights
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Clubs", rank="8")),
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Diamonds", rank="8")),
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Hearts", rank="8")),
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Spades", rank="4")),  # Uno, can play +4 on anything
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Clubs", rank="4")),
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Diamonds", rank="4")),
+    #     generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Hearts", rank="4"))
+    # ]
+
+    uno_action_rules = [
         generate_action_rule_draw(),  # Draw if no options
-        generate_action_rule_play_first_same_suit(auto_rules),  # Play on card with same suit
-        generate_action_rule_play_first_same_rank(auto_rules),  # Play on card with same rank
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Spades", rank="8")),  # Crazy Eights
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Clubs", rank="8")),
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Diamonds", rank="8")),
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Hearts", rank="8")),
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Spades", rank="4")),  # Uno, can play +4 on anything
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Clubs", rank="4")),
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Diamonds", rank="4")),
-        generate_action_rule_can_always_play_specific(auto_rules, Card(unknown=False, suit="Hearts", rank="4"))
+        generate_action_rule_play_first_same_suit(uno_auto_rules),  # Play on card with same suit
+        generate_action_rule_play_first_same_rank(uno_auto_rules),  # Play on card with same rank
+        # Uno; Can always play Wild cards
+        generate_action_rule_can_always_play_specific(uno_auto_rules, Card(unknown=False, suit="Any", rank="+4")),
+        generate_action_rule_can_always_play_specific(uno_auto_rules, Card(unknown=False, suit="Any", rank="W"))
     ]
 
     histogram = {}
@@ -280,17 +250,17 @@ if __name__ == "__main__":
         player_hand_sizes = []
         print(f"Running game {iter} ({100 * iter/num_games}%)")
         # Create a game
-        game = Game(num_players=3, starting_cards=5, action_rules=action_rules, auto_rules=auto_rules)
+        game = Game(num_players=3, starting_cards=5, deck=Hand.uno_deck(), action_rules=uno_action_rules, auto_rules=uno_auto_rules)
         # Being strategic doesn't seem to change anything
         for player in game.players:
-           player.strategic = False
+           player.strategic = True
         while True:
-            #input()
+            # input()
             player_hand_sizes.append([player.my_hand.get_size() for player in game.players])
-            #game.print_game_state()
-            #print("\nRunning turn:\n")
+            # game.print_game_state()
+            # print("\nRunning turn:\n")
             game.run_turn()
-            #print("\nTurn done\n")
+            # print("\nTurn done\n")
             if game.game_over():
                 #game.print_game_state()
                 #print("Game is over!")
@@ -307,7 +277,7 @@ if __name__ == "__main__":
     fig, ax = plt.subplots()
     ax.bar(h[0], h[1])
     plt.title(f"Simulating {num_games} games")
-    ax.text(0.95, 0.95, f"RULES:\n{'\n'.join(rule.name for rule in action_rules + auto_rules)}",
+    ax.text(0.95, 0.95, f"RULES:\n{'\n'.join(rule.name for rule in uno_action_rules + uno_auto_rules)}",
             horizontalalignment='right',
             verticalalignment='top',
             transform=ax.transAxes)
@@ -334,8 +304,7 @@ if __name__ == "__main__":
     plt.show()
 
     # TODO:
-    #   Improve player decision making abilities using info
-    #   Bare minimum is to make decisions card-based instead of hand-based
-    #   i.e. Players can choose which card to play specifically instead of just which ActionRule to apply
-    #   Determining the real effect of certain ActionRules and AutoRules is still an open question, but at least this way they'll be more strategic
+    #   Improve player decision making abilities using gathered info
+    #   Determining the real effect of certain ActionRules and AutoRules is still an open question
     #   Further work to be done trying to figure out why the Uno ruleset is so tail-heavy
+

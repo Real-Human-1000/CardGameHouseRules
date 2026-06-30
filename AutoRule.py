@@ -9,10 +9,10 @@ class AutoRule:
         self.effect = effect  # Function that takes one arg: a Game object
 
 
-def generate_auto_rule_skip_on_queen():
+def generate_auto_rule_skip_on_rank(rank):
     # Generate an AutoRule that causes Queens to add Skip tokens
     def condition(played_card):
-        if played_card.rank == "Q":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -26,6 +26,8 @@ def generate_auto_rule_skip_on_queen():
         if next_player_ih is None:
             # Something's wrong. Just return a default value
             return -0.5
+        if next_player_ih.get_size() == 0:
+            return 0
         # TODO: Incorporate ActionRule conditions to determine the likelihood of the next player actually being able to play
         return -1.0 / next_player_ih.get_size()
 
@@ -34,13 +36,13 @@ def generate_auto_rule_skip_on_queen():
             game.token_buffer["Skip"] = 0
         game.token_buffer["Skip"] += 1
 
-    return AutoRule("Skip on Queens", condition, estimate_power, effect)
+    return AutoRule(f"Skip on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_reverse_on_ace():
+def generate_auto_rule_reverse_on_rank(rank):
     # Generate an AutoRule that causes the game's direction to reverse when an Ace is played
     def condition(played_card):
-        if played_card.rank == "1":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -62,23 +64,21 @@ def generate_auto_rule_reverse_on_ace():
         if antinext_player_ih is None:
             # Something's wrong. Just return a default value
             return 0
+        if next_player_ih.get_size() == 0 or antinext_player_ih.get_size() == 0:
+            return 0
         # TODO: Incorporate ActionRule conditions to determine the likelihood of the next player actually being able to play
         return -1.0 / next_player_ih.get_size() + 1.0 / antinext_player_ih.get_size()
 
     def effect(game):
         game.order_of_turns = -game.order_of_turns
 
-    return AutoRule("Reverse on Aces", condition, estimate_power, effect)
+    return AutoRule(f"Reverse on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_draw_n_on_n(n):
+def generate_auto_rule_draw_num_on_rank(num, rank):
     # Generate an AutoRule that causes 2s to add Draw tokens
-    if str(n) not in [str(i) for i in range(1,11)]:
-        print("Unable to construct rule")
-        exit(1)
-
     def condition(played_card):
-        if played_card.rank == str(n):  # n had better be an actual integer number
+        if played_card.rank == rank:  # n had better be an actual integer number
             return True
         return False
 
@@ -91,25 +91,25 @@ def generate_auto_rule_draw_n_on_n(n):
                 next_player_ih = ih
         if next_player_ih is None:
             # Something's wrong. Just return a default value
-            return -n * 0.75
-        return n * (1 - (next_player_ih.get_size()+3)/(next_player_ih.get_size()+1))
+            return -num * 0.75
+        return num * (1.3 - (next_player_ih.get_size()+3)/(next_player_ih.get_size()+1))
 
     def effect(game):
         if "Draw" not in game.token_buffer.keys():
             game.token_buffer["Draw"] = 0
-        game.token_buffer["Draw"] += n
+        game.token_buffer["Draw"] += num
 
-    return AutoRule(f"Draw {n} on {n}", condition, estimate_power, effect)
+    return AutoRule(f"Draw {num} on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_swap_on_7():
+def generate_auto_rule_swap_on_rank(rank):
     # Generate an AutoRule that causes 7s to force the player to swap hands with the next player
     # TODO: allow the player to choose who to swap with
     # Swapping hands has significant effects on the game's information economy
     # The two players who swap hands now know the others' hand exactly
     # Information about other players' hands is unchanged
     def condition(played_card):
-        if played_card.rank == "7":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -140,13 +140,13 @@ def generate_auto_rule_swap_on_7():
                 current_player_ih.cards = [card.copy() for card in next_player_ih.cards]
                 next_player_ih.cards = temp_current_player_ih_cards
 
-    return AutoRule("Swap on 7", condition, estimate_power, effect)
+    return AutoRule(f"Swap on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_all_swap_on_10():
+def generate_auto_rule_all_swap_on_rank(rank):
     # Generate an AutoRule that causes 10s to force all players to give their hand to the next player and accept the hand of the previous player
     def condition(played_card):
-        if played_card.rank == "10":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -194,13 +194,13 @@ def generate_auto_rule_all_swap_on_10():
             # Replace this player's imagined hands with the new ones
             this_player.imagined_hands = new_imagined_hands
 
-    return AutoRule("All swap on 10", condition, estimate_power, effect)
+    return AutoRule(f"All swap on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_next_discard_on_jack():
+def generate_auto_rule_next_discard_on_card(rank):
     # Generate an AutoRule that causes Jacks to add Discard tokens
     def condition(played_card):
-        if played_card.rank == "J":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -222,13 +222,13 @@ def generate_auto_rule_next_discard_on_jack():
             game.token_buffer["Discard"] = 0
         game.token_buffer["Discard"] += 1
 
-    return AutoRule("Next discards on Jacks", condition, estimate_power, effect)
+    return AutoRule(f"Next discards on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_go_again_on_king():
+def generate_auto_rule_go_again_on_rank(rank):
     # Generate an AutoRule that lets you take another turn when you discard a King
     def condition(played_card):
-        if played_card.rank == "K":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -243,13 +243,13 @@ def generate_auto_rule_go_again_on_king():
             game.tokens["Discard"] = 0
         game.tokens["Discard"] += 1
 
-    return AutoRule("Discard on King", condition, estimate_power, effect)
+    return AutoRule(f"Discard on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_step_back_on_9():
+def generate_auto_rule_step_back_on_rank(rank):
     # Generate an AutoRule that causes 9s to force the direction of turns to reverse, but ONLY for the next turn
     def condition(played_card):
-        if played_card.rank == "9":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -271,13 +271,13 @@ def generate_auto_rule_step_back_on_9():
         game.token_buffer["Reverse"] += 1
         game.order_of_turns = -game.order_of_turns
 
-    return AutoRule("Step back on 9", condition, estimate_power, effect)
+    return AutoRule(f"Step back on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_reveal_random_card_on_3():
+def generate_auto_rule_reveal_random_card_on_rank(rank):
     # Generate an AutoRule that causes 3s to force the player to reveal a random card to all other players
     def condition(played_card):
-        if played_card.rank == "3":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -291,13 +291,13 @@ def generate_auto_rule_reveal_random_card_on_3():
         for p in range(len(game.players)):
             game.players[p].card_was_revealed(game.current_player, chosen_card)
 
-    return AutoRule("Reveal random card on 3", condition, estimate_power, effect)
+    return AutoRule(f"Reveal random card on {rank}", condition, estimate_power, effect)
 
 
-def generate_auto_rule_reveal_hand_on_5():
+def generate_auto_rule_reveal_hand_on_rank(rank):
     # Generate an AutoRule that causes 4s to force the player to reveal their entire hand to all other players
     def condition(played_card):
-        if played_card.rank == "5":
+        if played_card.rank == rank:
             return True
         return False
 
@@ -310,4 +310,54 @@ def generate_auto_rule_reveal_hand_on_5():
         for p in range(len(game.players)):
             game.players[p].hand_was_revealed(game.current_player, game.current_player.my_hand)
 
-    return AutoRule("Reveal hand on 5", condition, estimate_power, effect)
+    return AutoRule(f"Reveal hand on {rank}", condition, estimate_power, effect)
+
+
+def generate_auto_rule_choose_suit_on_rank(rank):
+    # Generate an AutoRule that allows the player to choose a virtual suit for the card played
+    def condition(played_card):
+        if played_card.rank == rank:
+            return True
+        return False
+
+    def estimate_power(top_card, my_hand, imagined_hands, get_next_player, get_previous_player):
+        # The power of this card depends on the proportion of the player's hand that's the same suit
+        hand_suits = {}
+        for card in my_hand.cards:
+            if card.suit not in hand_suits:
+                hand_suits[card.suit] = 0
+            hand_suits[card.suit] += 1
+        most_common_suit = max([(key,item) for key,item in hand_suits.items()], key=lambda x: x[1])[0]
+        # Choosing the most common suit comes with the assumption that you'll be more likely to be able to play all of those cards
+        if top_card.suit == hand_suits[most_common_suit]:
+            return 0
+        return -hand_suits[most_common_suit] / my_hand.get_size()
+
+    def effect(game):
+        # Add some representation of a virtual suit
+        if game.current_player.my_hand.get_size() == 0:
+            return
+        hand_suits = {}
+        for card in game.current_player.my_hand.cards:
+            if card.suit not in hand_suits:
+                hand_suits[card.suit] = 0
+            hand_suits[card.suit] += 1
+        if game.current_player.strategic:
+            antihand_suits = {}
+            for ih in game.current_player.imagined_hands:
+                for card in ih.cards:
+                    for suit in card.impossible_suits:
+                        if suit not in antihand_suits:
+                            antihand_suits[suit] = 0
+                        antihand_suits[suit] += 1
+            for key in antihand_suits.keys():
+                if key not in hand_suits.keys():
+                    hand_suits[key] = 0
+                hand_suits[key] += antihand_suits[key] / len(game.players)
+            most_common_suit = max([(key, item) for key, item in hand_suits.items()], key=lambda x: x[1])[0]
+            #print(f"Setting the Suit token to be {most_common_suit}")
+            game.tokens["Suit"] = most_common_suit
+        else:
+            game.tokens["Suit"] = random.choice(list(hand_suits.keys()))
+
+    return AutoRule(f"Choose suit on {rank}", condition, estimate_power, effect)
